@@ -16,8 +16,13 @@ export const SOCKET_EVENTS = {
   ERROR_MESSAGE: 'error_message',
 
    // Server -> Client: cap nhat nhom (co the dung de FE tu refresh sidebar/chat header)
+  GROUP_CREATED: 'group_created',
   GROUP_UPDATED: 'group_updated',
   GROUP_MEMBER_JOINED: 'group_member_joined',
   GROUP_MEMBER_LEFT: 'group_member_left',
   GROUP_MEMBER_KICKED: 'group_member_kicked',
+
+  // Server -> Client: bao rieng cho 1 user de them/bo the hoi thoai khoi danh sach ngay
+  CONVERSATION_ADDED: 'conversation_added',
+  CONVERSATION_REMOVED: 'conversation_removed',
 };

@@ -31,6 +31,13 @@ export const broadcastToConversation = async (conversationId, event, payload) =>
   }
 };
 
+// Gui 1 event toi danh sach user cu the (theo room userId), dung khi user KHONG con
+// (hoac chua) nam trong participants nen broadcastToConversation khong toi duoc
+export const emitToUsers = (userIds, event, payload) => {
+  if (!ioInstance) return;
+  userIds.forEach((uid) => ioInstance.to(String(uid)).emit(event, payload));
+};
+
 const notifyOfflineParticipants = async (conversation, message) => {
   const senderId = String(message.senderId?._id || message.senderId);
   const offlineIds = conversation.participants

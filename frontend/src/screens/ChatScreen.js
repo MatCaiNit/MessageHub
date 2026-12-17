@@ -10,6 +10,7 @@ import { C, FONT, RADIUS, SHADOW } from '../utils/theme';
 import { messageApi } from '../api';
 import { useMessages } from '../hooks/useMessages';
 import { useTyping } from '../hooks/useTyping';
+import { useSocket } from '../context/SocketContext';
 import MessageBubble from '../components/MessageBubble';
 import TypingIndicator from '../components/TypingIndicator';
 import EmojiPicker from '../components/EmojiPicker';
@@ -43,6 +44,19 @@ export default function ChatScreen({ route, navigation }) {
     });
     loadMessages(true);
   }, [conversationId]);
+
+  // Bi xoa khoi nhom (hoac roi nhom tu thiet bi khac) khi dang mo -> quay ve danh sach
+  const { socket } = useSocket();
+  useEffect(() => {
+    if (!socket) return;
+    const onRemoved = ({ conversationId: id, reason }) => {
+      if (String(id) !== String(conversationId)) return;
+      if (reason === 'kicked') Alert.alert('Thông báo', 'Bạn đã bị xóa khỏi cuộc trò chuyện này.');
+      navigation.popToTop();
+    };
+    socket.on('conversation_removed', onRemoved);
+    return () => socket.off('conversation_removed', onRemoved);
+  }, [socket, conversationId]);
 
   const handleSend = () => {
     if (!inputValue.trim()) return;

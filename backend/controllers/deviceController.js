@@ -3,6 +3,8 @@ import User from '../models/User.js';
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import { generateApiKey } from '../utils/generateApiKey.js';
+import { broadcastToConversation, emitToUsers } from '../sockets/socketHandler.js';
+import { SOCKET_EVENTS } from '../sockets/socketEvents.js';
 
 export const registerDevice = async (req, res) => {
   try {
@@ -176,16 +178,15 @@ export const addMember = async (req, res) => {
     await conversation.save();
 
     const populated = await conversation.populate('participants', 'username displayName avatar isOnline type');
+    await broadcastToConversation(conversation._id, SOCKET_EVENTS.GROUP_MEMBER_JOINED, { conversationId: String(conversation._id), userId: String(targetUserId), conversation: populated });
+    emitToUsers([targetUserId], SOCKET_EVENTS.CONVERSATION_ADDED, { conversation: populated });
     res.json({ message: 'Da them thanh vien vao cuoc tro chuyen cua thiet bi', conversation: populated });
   } catch (err) {
     res.status(500).json({ message: 'Loi server', error: err.message });
   }
 };
 
-// LUU Y: phan than ham nay (sau doan kiem tra quyen) minh suy ra theo dung
-// pattern cua addMember o tren vi khong lay lai duoc nguyen van tu repo khi
-// doc qua project_search (ham nay von khong nam trong danh sach loi da bao) —
-// ban doi chieu lai doan filter participants ben duoi voi file that cua ban.
+
 export const removeMember = async (req, res) => {
   try {
     const { id, userId } = req.params;
@@ -205,6 +206,8 @@ export const removeMember = async (req, res) => {
     await conversation.save();
 
     const populated = await conversation.populate('participants', 'username displayName avatar isOnline type');
+    await broadcastToConversation(conversation._id, SOCKET_EVENTS.GROUP_MEMBER_KICKED, { conversationId: String(conversation._id), userId: String(userId), kickedBy: req.userId });
+    emitToUsers([userId], SOCKET_EVENTS.CONVERSATION_REMOVED, { conversationId: String(conversation._id), reason: 'kicked' });
     res.json({ message: 'Da xoa thanh vien khoi cuoc tro chuyen cua thiet bi', conversation: populated });
   } catch (err) {
     res.status(500).json({ message: 'Loi server', error: err.message });

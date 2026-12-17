@@ -44,6 +44,47 @@ export function useConversations() {
     return () => socket.off('receive_message', handler);
   }, [socket]);
 
+  // Cap nhat danh sach NGAY khi nhom thay doi (tao nhom, duoc them, roi nhom, bi xoa,
+  // doi ten), khong phai cho tin nhan moi hay mo lai man hinh.
+  useEffect(() => {
+    if (!socket) return;
+
+    // Them/cap nhat the ngay bang du lieu di kem su kien, roi tai lai de dong bo thu tu
+    const upsert = (payload) => {
+      const conv = payload?.conversation;
+      if (conv?._id) {
+        setConversations((prev) => [conv, ...prev.filter((c) => c._id !== conv._id)]);
+      }
+      loadConversations(true);
+    };
+
+    // An the ngay khi minh roi nhom / bi xoa khoi nhom
+    const remove = (payload) => {
+      const id = String(payload?.conversationId || '');
+      if (id) setConversations((prev) => prev.filter((c) => String(c._id) !== id));
+    };
+
+    // Thanh vien khac vao/ra: chi can tai lai (so thanh vien, quan tri vien moi)
+    const refresh = () => loadConversations(true);
+
+    socket.on('group_created', upsert);
+    socket.on('conversation_added', upsert);
+    socket.on('group_updated', upsert);
+    socket.on('conversation_removed', remove);
+    socket.on('group_member_joined', refresh);
+    socket.on('group_member_left', refresh);
+    socket.on('group_member_kicked', refresh);
+    return () => {
+      socket.off('group_created', upsert);
+      socket.off('conversation_added', upsert);
+      socket.off('group_updated', upsert);
+      socket.off('conversation_removed', remove);
+      socket.off('group_member_joined', refresh);
+      socket.off('group_member_left', refresh);
+      socket.off('group_member_kicked', refresh);
+    };
+  }, [socket]);
+
   const onRefresh = async () => {
     setRefreshing(true);
     await loadConversations(true);

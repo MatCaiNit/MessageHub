@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { conversationApi, userApi } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { Icon } from '../utils/icons';
 import Avatar from '../components/Avatar';
 import SearchBar from '../components/SearchBar';
@@ -30,9 +31,19 @@ export default function GroupInfoScreen({ route, navigation }) {
     loadDetail();
   }, []);
 
-  // FIX: BE khong co GET /:id de lay full conversation.
-  // Dung /:id/members (tra ve { members, adminId, isPublic }),
-  // roi lay `name` tu navigation params (da co san khi mo tu ChatScreen)
+  // Thanh vien vao/ra/bi xoa -> tai lai ngay
+  const { socket } = useSocket();
+  useEffect(() => {
+    if (!socket) return;
+    const onChange = (p) => {
+      if (String(p?.conversationId || p?.conversation?._id) === String(conversationId)) loadDetail();
+    };
+    const evts = ['group_member_joined', 'group_member_left', 'group_member_kicked'];
+    evts.forEach((e) => socket.on(e, onChange));
+    return () => evts.forEach((e) => socket.off(e, onChange));
+  }, [socket, conversationId]);
+
+
   const loadDetail = async () => {
     try {
       const { data } = await conversationApi.getGroupMembers(conversationId);

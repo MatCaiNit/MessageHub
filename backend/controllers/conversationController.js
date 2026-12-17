@@ -1,7 +1,7 @@
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import User from '../models/User.js';
-import { broadcastToConversation } from '../sockets/socketHandler.js';
+import { broadcastToConversation, emitToUsers } from '../sockets/socketHandler.js';
 import { SOCKET_EVENTS } from '../sockets/socketEvents.js';
 
 const MAX_GROUP_MEMBERS = 100;
@@ -66,6 +66,8 @@ export const createGroup = async (req, res) => {
       isPublic: isPublic === false ? false : true,
     });
     conversation = await conversation.populate('participants', 'username displayName avatar isOnline type');
+    // Bao cho moi thanh vien (ke ca nguoi tao) de the nhom hien ngay trong danh sach
+    await broadcastToConversation(conversation._id, SOCKET_EVENTS.GROUP_CREATED, { conversation });
     res.status(201).json(conversation);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -113,6 +115,7 @@ export const addMember = async (req, res) => {
     await conversation.save();
     const populated = await conversation.populate('participants', 'username displayName avatar isOnline type');
     await broadcastToConversation(id, SOCKET_EVENTS.GROUP_MEMBER_JOINED, { conversationId: id, userId, conversation: populated });
+    emitToUsers([userId], SOCKET_EVENTS.CONVERSATION_ADDED, { conversation: populated });
     res.status(200).json(populated);
   } catch (err) {
     res.status(500).json({ message: 'Loi server', error: err.message });
@@ -138,6 +141,8 @@ export const leaveGroup = async (req, res) => {
     if (!disbanded) {
       await broadcastToConversation(id, SOCKET_EVENTS.GROUP_MEMBER_LEFT, { conversationId: id, userId: req.userId, newAdminId: conversation.adminId });
     }
+    // Nguoi vua roi khong con trong participants -> bao rieng de an the nhom ngay
+    emitToUsers([req.userId], SOCKET_EVENTS.CONVERSATION_REMOVED, { conversationId: id, reason: 'left' });
     res.json({ message: disbanded ? 'Da roi nhom, nhom bi giai tan vi khong con thanh vien' : 'Da roi nhom' });
   } catch (err) {
     res.status(500).json({ message: 'Loi server', error: err.message });
@@ -156,6 +161,7 @@ export const kickMember = async (req, res) => {
     conversation.participants = conversation.participants.filter((p) => String(p) !== userId);
     await conversation.save();
     await broadcastToConversation(id, SOCKET_EVENTS.GROUP_MEMBER_KICKED, { conversationId: id, userId, kickedBy: req.userId });
+    emitToUsers([userId], SOCKET_EVENTS.CONVERSATION_REMOVED, { conversationId: id, reason: 'kicked' });
     res.json({ message: 'Da xoa thanh vien khoi nhom' });
   } catch (err) {
     res.status(500).json({ message: 'Loi server', error: err.message });

@@ -87,6 +87,20 @@ export default function WebLayout() {
     return () => socket.off('receive_message', onNewMessage);
   }, [socket, me?._id]);
 
+  // Minh roi nhom / bi xoa khoi nhom dang mo -> dong khung chat ngay
+  useEffect(() => {
+    if (!socket) return;
+    const onRemoved = ({ conversationId, reason }) => {
+      if (String(activeConvRef.current?._id) !== String(conversationId)) return;
+      setActiveConv(null);
+      if (reason === 'kicked' && typeof window !== 'undefined') {
+        window.alert('Bạn đã bị xóa khỏi cuộc trò chuyện này.');
+      }
+    };
+    socket.on('conversation_removed', onRemoved);
+    return () => socket.off('conversation_removed', onRemoved);
+  }, [socket]);
+
   // Khi chọn conv → clear unread của conv đó
   const selectConv = (conv) => {
     setActiveConv(conv);
@@ -691,7 +705,10 @@ const handleToggleSensor = async (device, sensor) => {
 
 // ─── Panel Profile ───────────────────────────────────────────────────────────
 function ProfilePanel({ me, onLogout }) {
+  const { updateProfile, applyTokens } = useAuth();
   const [editing, setEditing] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [saving, setSaving] = useState(false);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
   const [form, setForm] = useState({
@@ -711,10 +728,11 @@ function ProfilePanel({ me, onLogout }) {
     }
     setSaving(true);
     try {
-      await client.patch('/api/users/me', {
+      const { data } = await client.patch('/api/users/me', {
         username: form.username.trim(),
         email: form.email.trim(),
       });
+      await updateProfile(data); // cap nhat ngay thong tin dang hien
       window.alert('Đã cập nhật thông tin');
       setEditing(false);
     } catch (err) {
@@ -727,6 +745,37 @@ function ProfilePanel({ me, onLogout }) {
       } else {
         window.alert('Lỗi: ' + (err.response?.data?.message || err.message));
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startPassword = () => {
+    setPw({ current: '', next: '', confirm: '' });
+    setChangingPw(true);
+  };
+
+  // Doi mat khau: PATCH /api/users/me/password. BE huy moi refresh token cu va
+  // cap cap token moi cho phien nay (cac thiet bi khac phai dang nhap lai).
+  const savePassword = async () => {
+    if (!pw.current || !pw.next) { window.alert('Nhập đầy đủ mật khẩu hiện tại và mật khẩu mới'); return; }
+    if (pw.next.length < 6) { window.alert('Mật khẩu mới phải có ít nhất 6 ký tự'); return; }
+    if (!/[A-Z]/.test(pw.next)) { window.alert('Mật khẩu mới phải có ít nhất 1 chữ in hoa'); return; }
+    if (pw.next !== pw.confirm) { window.alert('Mật khẩu nhập lại không khớp'); return; }
+    if (pw.next === pw.current) { window.alert('Mật khẩu mới phải khác mật khẩu hiện tại'); return; }
+
+    setSaving(true);
+    try {
+      const { data } = await client.patch('/api/users/me/password', {
+        currentPassword: pw.current,
+        newPassword: pw.next,
+      });
+      await applyTokens(data);
+      setPw({ current: '', next: '', confirm: '' });
+      setChangingPw(false);
+      window.alert('Đã đổi mật khẩu. Các thiết bị khác sẽ phải đăng nhập lại.');
+    } catch (err) {
+      window.alert('Lỗi: ' + (err.response?.data?.message || err.message || 'Không đổi được mật khẩu'));
     } finally {
       setSaving(false);
     }
@@ -770,7 +819,57 @@ function ProfilePanel({ me, onLogout }) {
           </View>
         </View>
 
-        {!editing ? (
+        {changingPw ? (
+          <View style={p.section}>
+            <Text style={p.sectionLabel}>ĐỔI MẬT KHẨU</Text>
+
+            <Text style={p.fieldLabel}>Mật khẩu hiện tại</Text>
+            <TextInput
+              style={p.input}
+              value={pw.current}
+              onChangeText={(v) => setPw((f) => ({ ...f, current: v }))}
+              placeholder="Mật khẩu hiện tại"
+              placeholderTextColor={C.dim}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+
+            <Text style={p.fieldLabel}>Mật khẩu mới</Text>
+            <TextInput
+              style={p.input}
+              value={pw.next}
+              onChangeText={(v) => setPw((f) => ({ ...f, next: v }))}
+              placeholder="Ít nhất 6 ký tự, có 1 chữ in hoa"
+              placeholderTextColor={C.dim}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+
+            <Text style={p.fieldLabel}>Nhập lại mật khẩu mới</Text>
+            <TextInput
+              style={p.input}
+              value={pw.confirm}
+              onChangeText={(v) => setPw((f) => ({ ...f, confirm: v }))}
+              placeholder="Nhập lại mật khẩu mới"
+              placeholderTextColor={C.dim}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+
+            <View style={p.btnRow}>
+              <TouchableOpacity style={p.ghostBtn} onPress={() => setChangingPw(false)} disabled={saving}>
+                <Text style={p.ghostBtnText}>Huỷ</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[p.primaryBtn, { flex: 1 }, saving && { opacity: 0.6 }]}
+                onPress={savePassword}
+                disabled={saving}
+              >
+                {saving ? <ActivityIndicator color={C.white} /> : <Text style={p.primaryBtnText}>Đổi mật khẩu</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : !editing ? (
           <>
             <View style={p.section}>
               <Text style={p.sectionLabel}>THÔNG TIN TÀI KHOẢN</Text>
@@ -786,6 +885,9 @@ function ProfilePanel({ me, onLogout }) {
 
             <TouchableOpacity style={p.primaryBtn} onPress={startEdit}>
               <Text style={p.primaryBtnText}>✎ Chỉnh sửa thông tin</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[p.ghostBtn, { marginHorizontal: 20, marginTop: -8, marginBottom: 20, alignItems: 'center' }]} onPress={startPassword}>
+              <Text style={p.ghostBtnText}>🔒 Đổi mật khẩu</Text>
             </TouchableOpacity>
           </>
         ) : (
@@ -827,7 +929,7 @@ function ProfilePanel({ me, onLogout }) {
           </View>
         )}
 
-        {!editing && (
+        {!editing && !changingPw && (
           <View style={p.section}>
             <Text style={p.sectionLabel}>PHIÊN ĐĂNG NHẬP</Text>
 
@@ -1448,6 +1550,18 @@ function RightPanel({ conv, me, onClose, onLeft }) {
   }, [conv._id]);
 
   useEffect(() => { loadMembers(); }, [loadMembers]);
+
+  // Thanh vien vao/ra/bi xoa -> cap nhat danh sach dang hien ngay
+  const { socket } = useSocket();
+  useEffect(() => {
+    if (!socket) return;
+    const onChange = (p) => {
+      if (String(p?.conversationId || p?.conversation?._id) === String(conv._id)) loadMembers();
+    };
+    const evts = ['group_member_joined', 'group_member_left', 'group_member_kicked', 'group_updated'];
+    evts.forEach((e) => socket.on(e, onChange));
+    return () => evts.forEach((e) => socket.off(e, onChange));
+  }, [socket, conv._id, loadMembers]);
 
   useEffect(() => {
     if (tab !== 'media') return;
